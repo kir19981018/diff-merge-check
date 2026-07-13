@@ -1,0 +1,152 @@
+====================================================
+  diff-merge-check 功能介绍与使用说明
+====================================================
+
+一、功能简介
+----------------------------------------------------
+检测 bug 单的代码改动，在 SVN 分支链上是否完整 merge 到了下游分支。
+解决问题：策划/程序修了个 bug，改了 trunk_bjs/trunk，但忘了（或工具没正确）
+          同步到 stable、publish，导致线上分支缺改动 = 漏 merge。
+
+默认 merge 链：trunk_bjs + trunk  →  stable  →  publish
+
+主要功能点：
+  1. 输入 bug 单号，自动展开其子单 + 关联单，拉全部关联 SVN 提交
+  2. commit 维度比对：各分支上本单累计提交的 diff 是否一致
+     （文本按 +/- 行指纹，xlsx 按 id 行内容，二进制按 sha1）
+  3. HEAD 维度比对：各分支文件当前实际内容 (svn cat HEAD) sha1 是否一致
+  4. 双重判定 + 降噪：
+     - carry-only 单过滤（svn merge 一次携带多单造成的误归属）
+     - props-only / record-only 提交兜底（纯属性提交 diff 为空，不算漏）
+     - Export Asset 自动导出过滤（大模型/贴图批量导出单，默认排除）
+     - 真漏归因双闸门（上游实质提交 + commit 非全层等价，滤掉别单/导出差异）
+     - 目录条目过滤（svn log -v 的目录变更不参与比对）
+  5. 生成可视化 HTML 报告：真漏 merge / record-only 假阳 / 已同步 三档分级
+     - xlsx 文件提供行级 diff（高亮不一致 cell、缺行红标）
+     - xlsx 行级详情以 HEAD 当前真实内容为权威主视图，commit 提交快照
+       降级到可折叠区（避免"提交时快照滞后于 HEAD"误显示缺行）
+     - 等价分组显示各组对应单号 + 差异关键单
+
+二、包含文件
+----------------------------------------------------
+.codemaker/skills/diff-merge-check.md   ← skill 主文档（AI 读取的规则/指令）
+.codemaker/skills/diff-merge-check/
+  main.py             ← 主入口：流程编排 + 全部判定逻辑
+  svn_client.py       ← SVN 交互（log / diff / cat / HEAD hash）
+  compass_client.py   ← compass svn_diffs 接口（单号 → revisions）
+  redmine_client.py   ← redmine 子单 / 关联单递归展开
+  diff_compare.py     ← unified diff 解析与等价比对
+  report.py           ← HTML 报告生成（Jinja2 模板）
+  xlsx_render.py      ← xlsx 表格 diff 渲染
+  requirements.txt    ← Python 依赖清单
+  config.ini.example  ← 配置模板（复制为 config.ini 填真实值）
+  reports/            ← 运行时生成的 HTML 报告目录
+
+三、使用前提
+----------------------------------------------------
+1. Python 3.10+，安装依赖：
+     pip install -r requirements.txt
+   （openpyxl / jinja2 / requests / unidiff）
+2. 系统已安装 svn 命令行客户端，且已缓存 H72 仓库凭证：
+     先手动跑一次 `svn info https://svn-h72.gz.netease.com/svn/trunk`
+     输入账号密码让 svn 缓存，之后 config.ini 里 password 可留空。
+3. 复制 config.ini.example 为 config.ini，填写：
+     [svn] username      = 你的 svn 用户名（不带 @域名）
+     [redmine] api_key    = 你的 redmine API key（用于展开子单/关联单）
+   不填 redmine api_key 时仍可运行，只是不自动展开子单。
+4. 网络可访问：
+     compass.odin.netease.com
+     h72.pm.netease.com
+
+四、使用方法
+----------------------------------------------------
+【方式 A：通过 AI（推荐）】
+  直接对 AI 说：
+    "帮我查 #835546 有没有漏 merge"
+    "检测一下 835546 和 836576 这两个单"
+  AI 会自动调用 skill 跑工具、解读报告、汇报真漏清单。
+
+【方式 B：手动命令行】
+  cd C:\Users\wb.hejinwen\.codemaker\skills\diff-merge-check
+
+  # 查单个 bug（自动拉子单/关联单，自动开浏览器）
+  python main.py --issue 835546
+
+  # 多单 + 不开浏览器 + 导出复核 JSON
+  python main.py --issue 835546,836576 --no-open --dump-json out.json
+
+  # 只查输入单本身，不展开子单
+  python main.py --issue 837324 --no-related
+
+  常用选项：
+    --issue <ids>      必填，单号逗号分隔
+    --output <path>    指定报告输出路径
+    --no-open          不自动打开浏览器
+    --no-related       不展开子单/关联单
+    --full-relations   对后代树每个节点都查关联单（慢）
+    --include-parent   同时拉父单
+    --keep-auto-export 保留 Export Asset 自动导出提交（默认排除）
+    --merge-chain <s>  自定义 merge 链
+    --dump-json <path> 导出 verdict JSON
+
+五、分享给别人
+----------------------------------------------------
+给对方：
+  1. 整个 .codemaker/skills/diff-merge-check/ 文件夹
+  2. .codemaker/skills/diff-merge-check.md（若对方也用 AI skill）
+对方需要做：
+  1. 装 Python + `pip install -r requirements.txt`
+  2. 装 svn 命令行客户端，手动 svn info 一次缓存凭证
+  3. 复制 config.ini.example 为 config.ini，填自己的 svn 用户名 + redmine api_key
+  4. `python main.py --issue <单号>`
+
+六、判定逻辑与注意事项
+----------------------------------------------------
+真漏 merge 最终判定（HEAD 实际内容为准，但需归因本单）：
+  - HEAD 不一致 + 本单上游有实质提交 + commit 非全层等价 → 真漏 merge
+  - HEAD 不一致 但不满足上述闸门                        → 本单无关差异（别单/导出差异，不计）
+  - HEAD 一致 + commit 不一致                          → record-only 假阳（放过）
+  - HEAD 一致 + commit 一致                            → 已同步
+  - HEAD 无数据 + commit 不一致                        → commit 漏（无 HEAD 数据）
+
+真漏归因双闸门（v1.1 新增，避免海量资源误报）：
+  - 闸门1 top_real_commit：本单必须在上游(trunk_bjs/trunk)真改过此文件，
+    否则 HEAD 差异属别单/分支独立内容，不算本单漏。
+  - 闸门2 commit_has_missing：仅当 commit 维度非"全层真实等价"
+    （即下游某层缺本单提交走兜底）时，HEAD 差异才判真漏；
+    全层逐级 merge 等价、仅整文件 sha1 因导出不同 → 不算漏。
+
+常见"假漏"来源（工具已处理，了解原理便于复核）：
+  - record-only merge：svn merge --record-only 只改 svn:mergeinfo，不动内容
+  - props-only 提交：批量加 svn:mime-type 等，svn diff -c 输出为空
+  - carry-only 归属：一次 svn merge 携带多单 rev，compass 关联给所有被 ref 的单
+  - Export Asset 自动导出单：commit msg 含 "Export Asset Auto Commit"，
+    大模型/贴图批量导出，常只在 trunk_bjs 未合下游，默认排除（--keep-auto-export 保留）
+  - 聚合索引文件：resource.repository 等自动累加文件，三分支天然不同（建议人工判断）
+
+复核手段（AI 或人工）：
+  对存疑结论，可直接用 svn 命令独立验证，例如：
+    svn cat <分支URL><文件路径>          → 取 HEAD 内容比 sha1
+    svn diff -c <rev> <分支URL><文件>     → 看某次提交真实改了什么
+    svn log -v <分支URL><文件>            → 看文件提交历史
+  以事实为依据，不臆断。
+
+实测案例（832769 --full-relations）：
+  原始 91 真漏 → 修复后 2 真漏。
+  - 加 top_real_commit 闸门：91→68（砍 publish-only carry）
+  - 加 commit_has_missing 闸门：68→65（砍全层等价别单差异）
+  - 默认排除 Export Asset 自动导出（关联单 #820101 大模型导出）：65→2
+  剩余 2 个为 xlsx 真漏（501_燕南大地图_ins_entity、models-others），与人工预期一致。
+
+xlsx 行级详情看哪张表（重要）：
+  报告里 xlsx 路径会展示两块——
+  - 「🔍 HEAD 行级详情」：SVN 当前 4 分支 HEAD 的真实内容，行存在性以此为准（权威）。
+  - 「📜 提交时快照」（默认折叠）：各分支 bug 提交那一刻的内容，可能滞后于 HEAD。
+  若快照里某行显示"(该分支无 id=X)"但 HEAD 详情里该分支有这行，说明此行是
+  提交后由别的提交补入的，不是真漏，以 HEAD 详情为准。
+  例：models-others.xlsx 快照曾显示"publish 无 id=42204"，实测三分支 HEAD 均有
+  42204（publish==stable），真实差异仅 in_stable 列 trunk=1 vs stable/publish 空。
+
+待办（暂未实现）：
+  - 真漏路径自动拉两分支 HEAD-vs-HEAD 实际 diff 片段嵌入报告（兜底证据列）
+  - 聚合索引文件的 path 白名单跳过

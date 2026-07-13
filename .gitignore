@@ -1,0 +1,20 @@
+# 本地配置（含 svn 用户名 / redmine api_key，切勿提交）
+config.ini
+diff-merge-check/config.ini
+
+# 运行时生成物
+reports/
+diff-merge-check/reports/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

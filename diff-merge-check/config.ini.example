@@ -1,0 +1,36 @@
+; 复制本文件为 config.ini，填入真实值。config.ini 已加入 .gitignore，不会上传仓库。
+
+[svn]
+; SVN 仓库根 URL
+host = https://svn-h72.gz.netease.com/svn
+; SVN 用户名（仅用户名，不带 @域名）
+username = 
+; 密码 - 强烈建议留空，改用 svn 客户端凭证缓存：
+; 先手动跑一次 `svn info <branch_url>` 让 svn 缓存凭证，然后这里留空。
+password = 
+
+; 要扫描的分支 URL 列表（逗号或换行分隔）
+; 来源: compass /api/v1/project/current 接口的 svn_config.branches
+branches =
+    https://svn-h72.gz.netease.com/svn/trunk
+    https://svn-h72.gz.netease.com/svn/branches/branch_trunk_bjs
+    https://svn-h72.gz.netease.com/svn/branches/branch_stable
+    https://svn-h72.gz.netease.com/svn/branches/branch_stable_pre
+    https://svn-h72.gz.netease.com/svn/branches/branch_publish
+    https://svn-h72.gz.netease.com/svn/branches/branch_global
+    https://svn-h72.gz.netease.com/svn/branches/branch_global_trunk
+    https://svn-h72.gz.netease.com/svn/branches/branch_global_publish
+    https://svn-h72.gz.netease.com/svn/branches/branch_global_publish_pre
+    https://svn-h72.gz.netease.com/svn/branches/branch_dev1.0
+    https://svn-h72.gz.netease.com/svn/branches/branch_localization
+    https://svn-h72.gz.netease.com/svn/branches/branch_yanshou
+
+[compass]
+project_code = H72
+base_url = http://compass.odin.netease.com
+
+[redmine]
+; 暂未启用 Redmine API（PoC v1 单 bug 模式）
+; 后续递归子单时启用
+host = https://h72.pm.netease.com
+api_key = 
